@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>OpenLingo 英语对话</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand">🗣️ OpenLingo <span>英语对话</span></div>
+    <button id="btn-settings-top" class="icon-btn" title="设置">⚙️</button>
+  </header>
+
+  <!-- 首页 -->
+  <main id="view-home" class="view active">
+    <section class="card hero">
+      <div class="hero-title">今天练点什么？</div>
+      <div class="hero-sub" id="home-scenario-day">今日场景：咖啡店点单</div>
+      <button class="btn primary big" id="btn-start-day">开始对话 →</button>
+    </section>
+    <section class="stats">
+      <div class="stat"><div class="stat-num" id="stat-streak">0</div><div class="stat-label">连续天数</div></div>
+      <div class="stat"><div class="stat-num" id="stat-sessions">0</div><div class="stat-label">对话节数</div></div>
+      <div class="stat"><div class="stat-num" id="stat-minutes">0</div><div class="stat-label">累计分钟</div></div>
+      <div class="stat"><div class="stat-num" id="stat-due">0</div><div class="stat-label">待复习单词</div></div>
+    </section>
+    <section class="card">
+      <div class="card-title">场景练习</div>
+      <div id="scenario-list" class="scenario-list"></div>
+    </section>
+    <section class="card">
+      <div class="card-title">最近对话</div>
+      <div id="recent-sessions" class="recent-list"><div class="empty">还没有对话记录，开始第一节吧</div></div>
+    </section>
+    <section class="card hint-card">
+      <div class="card-title">使用提示</div>
+      <p>首次使用请先到「设置」填入 API Key（只存在你自己的浏览器里，不会上传）。没有 Key 也可以先选「Pollinations 体验版」免 Key 试一节。</p>
+    </section>
+  </main>
+
+  <!-- 对话 -->
+  <main id="view-chat" class="view">
+    <div class="chat-header">
+      <div>
+        <div id="chat-scenario-name" class="chat-scenario">咖啡店点单</div>
+        <div id="chat-level" class="chat-level">A2 · AI 导师会先复述目标，等你确认再开始</div>
+      </div>
+      <button id="btn-new-session" class="btn small">新会话</button>
+    </div>
+    <div id="key-warning" class="key-warning hidden">⚠️ 还没填 API Key（当前是体验版可直接聊；想用 OpenRouter 请去设置页填写）。<button id="btn-goto-settings" class="link-btn">去设置</button></div>
+    <div id="chat-messages" class="chat-messages"></div>
+    <div id="chat-typing" class="typing hidden">AI 正在思考…</div>
+    <div class="chat-input-bar">
+      <button id="btn-record" class="btn record" title="按住说话">🎙️ 按住说话</button>
+      <input id="chat-input" type="text" placeholder="用英语回复…" autocomplete="off">
+      <button id="btn-send" class="btn primary">发送</button>
+    </div>
+    <div id="record-hint" class="record-hint hidden">正在录音…松开结束（语音转文字暂未开通，录音会保存为跟读练习，可回放）</div>
+  </main>
+
+  <!-- 生词本 -->
+  <main id="view-words" class="view">
+    <section class="card">
+      <div class="card-title">今日复习 <span id="words-due-count" class="badge">0 个待复习</span></div>
+      <button class="btn primary" id="btn-start-review">开始复习</button>
+      <div id="review-box" class="review-box hidden">
+        <div class="review-progress" id="review-progress"></div>
+        <div class="review-word" id="review-word">—</div>
+        <button class="btn small" id="btn-reveal">显示中文意思</button>
+        <div id="review-answer" class="review-answer hidden"></div>
+        <div class="grade-row hidden" id="grade-row">
+          <button class="btn grade forget" data-q="1">忘记</button>
+          <button class="btn grade ok" data-q="4">记得</button>
+          <button class="btn grade good" data-q="5">很熟</button>
+        </div>
+        <button class="btn small ghost" id="btn-stop-review">结束复习</button>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-title">手动加词</div>
+      <div class="add-word-form">
+        <input id="new-word" type="text" placeholder="单词（必填）">
+        <input id="new-translation" type="text" placeholder="中文意思">
+        <input id="new-example" type="text" placeholder="例句（可选）">
+        <button class="btn primary" id="btn-add-word">加入生词本</button>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-title">全部生词 <span id="words-total" class="badge">0</span></div>
+      <div id="words-list" class="words-list"><div class="empty">生词本还是空的，对话里点「＋保存」就能加词</div></div>
+    </section>
+  </main>
+
+  <!-- 学习记录 -->
+  <main id="view-record" class="view">
+    <section class="stats">
+      <div class="stat"><div class="stat-num" id="rec-streak">0</div><div class="stat-label">连续天数</div></div>
+      <div class="stat"><div class="stat-num" id="rec-sessions">0</div><div class="stat-label">对话节数</div></div>
+      <div class="stat"><div class="stat-num" id="rec-minutes">0</div><div class="stat-label">累计分钟</div></div>
+      <div class="stat"><div class="stat-num" id="rec-mastered">0</div><div class="stat-label">已掌握单词</div></div>
+    </section>
+    <section class="card">
+      <div class="card-title">对话历史</div>
+      <div id="session-history" class="recent-list"><div class="empty">暂无记录</div></div>
+    </section>
+    <section class="card danger-zone">
+      <div class="card-title">数据管理</div>
+      <p>所有数据只存在你的浏览器里。清空会删除设置、生词本、对话记录和统计，API Key 也要重新填。</p>
+      <button class="btn danger" id="btn-clear-all">清空全部学习数据</button>
+    </section>
+  </main>
+
+  <!-- 设置 -->
+  <main id="view-settings" class="view">
+    <section class="card">
+      <div class="card-title">学习设置</div>
+      <label class="field"><span>英语水平（CEFR）</span>
+        <select id="set-level"></select>
+      </label>
+      <label class="field"><span>默认场景</span>
+        <select id="set-scenario"></select>
+      </label>
+      <label class="field"><span>朗读音色</span>
+        <select id="set-voice"></select>
+      </label>
+      <label class="field"><span>朗读语速 <b id="rate-label">-10%</b></span>
+        <input id="set-rate" type="range" min="-30" max="20" step="5" value="-10">
+      </label>
+      <label class="field check"><input id="set-tts" type="checkbox" checked> 开启 AI 回复朗读</label>
+    </section>
+    <section class="card">
+      <div class="card-title">AI 接口</div>
+      <label class="field"><span>服务商</span>
+        <select id="set-provider">
+          <option value="openrouter">OpenRouter（推荐，免费模型）</option>
+          <option value="pollinations">Pollinations 体验版（免 Key，每天限量）</option>
+          <option value="custom">自定义 OpenAI 兼容接口</option>
+        </select>
+      </label>
+      <div id="provider-note-openrouter" class="provider-note">
+        OpenRouter 免费模型（如 openrouter/free 自动路由）无需付费。需要一个免费的 OpenRouter API Key：去 <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a> 注册（免费）后粘贴到下面。免费账号每天限 50 次请求。
+      </div>
+      <div id="provider-note-pollinations" class="provider-note hidden">
+        体验版不用填 Key，打开就能聊，但每天每个 IP 限 100 条，效果可能不稳定，仅供试用。正式学习请用 OpenRouter。
+      </div>
+      <div id="provider-note-custom" class="provider-note hidden">
+        填你自己的 OpenAI 兼容接口地址、模型和 Key。注意：有些接口（如 apikey.casa）不允许浏览器直接调用，会报跨域错误，这种只能在微信小程序里用。
+      </div>
+      <label class="field" id="field-baseurl"><span>Base URL</span>
+        <input id="set-baseurl" type="text" placeholder="https://openrouter.ai/api/v1">
+      </label>
+      <label class="field" id="field-model"><span>模型</span>
+        <select id="set-model"></select>
+        <button class="btn small" id="btn-refresh-models" type="button">刷新免费模型列表</button>
+      </label>
+      <label class="field" id="field-apikey"><span>API Key（只存在你的浏览器里）</span>
+        <input id="set-apikey" type="password" placeholder="粘贴你的 API Key" autocomplete="off">
+      </label>
+      <div class="btn-row">
+        <button class="btn primary" id="btn-test-conn">测试连接</button>
+        <span id="test-result" class="test-result"></span>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-title">关于</div>
+      <p>OpenLingo 网页版：AI 模仿真人对话的英语学习。学 pretzelai/openlingo 的做法：场景对话 + 对话中纠错 + 生词本 SM-2 复习 + 对话中小测。朗读用免费 Edge TTS。对话记录、生词、Key 全部只存在你的浏览器本地存储，不上传到任何服务器。</p>
+    </section>
+  </main>
+
+  <nav id="tabbar">
+    <button class="tab active" data-view="home">🏠<span>首页</span></button>
+    <button class="tab" data-view="chat">💬<span>对话</span></button>
+    <button class="tab" data-view="words">📖<span>生词</span></button>
+    <button class="tab" data-view="record">📊<span>记录</span></button>
+  </nav>
+</div>
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>
