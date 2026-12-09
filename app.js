@@ -342,9 +342,10 @@ return { content: data.choices[0].message.content || '', model: data.model || mo
 }
 throw new Error('接口返回了空回复');
 }
+if (res.status === 401) throw new Error('API Key 无效，请到设置页检查后重新填写');
 const err = new Error('对话接口返回 ' + res.status);
 err.statusCode = res.status;
-if (res.status === 401 || res.status === 402 || res.status === 403 || res.status === 404) throw err;
+if (res.status === 402 || res.status === 403 || res.status === 404) throw err;
 lastErr = err;
 } catch (e) {
 if (e.statusCode === 401 || e.statusCode === 402 || e.statusCode === 403 || e.statusCode === 404) throw e;
@@ -357,7 +358,8 @@ if (lastErr.statusCode === 402 || lastErr.statusCode === 403) throw new Error('�
 if (lastErr.statusCode === 404) throw new Error('接口地址不对（404），请检查设置里的 Base URL');
 if (lastErr.statusCode && lastErr.statusCode >= 500) throw new Error('上游服务暂时不可用（' + lastErr.statusCode + '），请稍后再试');
 if (lastErr.name === 'TypeError' || /Failed to fetch|NetworkError|aborted/i.test(lastErr.message || '')) {
-throw new Error('网络请求失败：浏览器跨域拦截或网络不通。当前接口不支持浏览器直接调用，请换 OpenRouter 或检查网络');
+if (settings.provider === 'custom') throw new Error('网络请求失败：这个自定义接口不支持浏览器直接调用（跨域拦截），请换 OpenRouter');
+throw new Error('网络请求失败，请检查网络后重试');
 }
 throw new Error(lastErr.message || '对话失败，请稍后再试');
 }
@@ -397,7 +399,74 @@ return (c === 'x'? r: (r & 0x3) | 0x8).toString(16);
 function ttsEscapeXml(s) {
 return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
-function ttsSpeak(text, opts) {
+/* ---- 内置语音合成（主用）：浏览器自带、无需联网、无 UA 限制。
+   Edge TTS 的 WebSocket 握手只接受 Edge 浏览器的 User-Agent，
+   Safari/Chrome/微信等浏览器都会被 403 拒绝，所以内置朗读是唯一可靠路线。 ---- */
+function ttsSpeakBuiltin(text, opts, onEnded) {
+return new Promise((resolve, reject) => {
+let clean = String(text || '').replace(/【[^】]*】/g, '').trim();
+if (!clean) { reject(new Error('没有可朗读的文本')); return;}
+if (clean.length > 800) clean = clean.slice(0, 800);
+const synth = window.speechSynthesis;
+try { synth.cancel();} catch (e) {}
+const utter = new SpeechSynthesisUtterance(clean);
+const pref = (opts && opts.voice) || CONFIG.DEFAULT_VOICE;
+const wantGB = pref.indexOf('en-GB') === 0;
+const wantMale = /Guy/i.test(pref);
+utter.lang = wantGB? 'en-GB': 'en-US';
+const ratePct = (opts && opts.rate != null)? opts.rate: CONFIG.DEFAULT_RATE;
+utter.rate = Math.min(1.5, Math.max(0.5, 1 + ratePct / 100));
+utter.pitch = 1;
+let finished = false;
+const done = err => {
+if (finished) return;
+finished = true;
+if (onEnded) onEnded();
+if (err) reject(err); else resolve({ engine: 'builtin'});
+};
+utter.onend = () => done();
+utter.onerror = e => {
+const code = (e && e.error) || '';
+if (code === 'canceled' || code === 'interrupted') done(); // 用户按了停止，不算失败
+else done(new Error('系统朗读失败，请重试'));
+};
+const pickVoice = () => {
+const voices = synth.getVoices() || [];
+if (!voices.length) return null;
+const lang = wantGB? 'en-GB': 'en-US';
+let cands = voices.filter(v => (v.lang || '').toLowerCase().indexOf(lang.toLowerCase()) === 0);
+if (!cands.length) cands = voices.filter(v => (v.lang || '').toLowerCase().indexOf('en') === 0);
+if (!cands.length) cands = voices;
+const name = v => (v.name || '').toLowerCase();
+let pick = null;
+if (wantMale) pick = cands.find(v => /male|guy|daniel|david|james|alex|fred|google us english/i.test(name(v)));
+else pick = cands.find(v => /female|samantha|aria|jenny|sonia|zira|karen|moira|tessa|veena|fiona|susan|allison|ava/i.test(name(v)));
+return pick || cands[0] || null;
+};
+const start = () => {
+const v = pickVoice();
+if (v) utter.voice = v;
+try { synth.speak(utter);} catch (e) { done(new Error('系统朗读失败，请重试')); return;}
+const estMs = Math.min(60000, Math.max(4000, clean.length * 90));
+setTimeout(() => done(), estMs * 2 + 8000); // onend 不触发时的兜底
+};
+if (synth.getVoices().length) start();
+else {
+let waited = false;
+const onVoices = () => { if (waited) return; waited = true; start();};
+try { synth.addEventListener('voiceschanged', onVoices);} catch (e) {}
+setTimeout(() => { if (!waited) { waited = true; start();}}, 1000);
+}
+});
+}
+// 统一入口：优先内置朗读；内置失败时再试 Edge WS（比如无系统语音的 Edge 浏览器）。
+function ttsSpeak(text, opts, onEnded) {
+if (('speechSynthesis' in window) && window.speechSynthesis) {
+return ttsSpeakBuiltin(text, opts, onEnded).catch(() => ttsSpeakEdge(text, opts).then(res => { ttsPlay(res.blobUrl, onEnded); }));
+}
+return ttsSpeakEdge(text, opts).then(res => { ttsPlay(res.blobUrl, onEnded); });
+}
+function ttsSpeakEdge(text, opts) {
 opts = opts || {};
 const voice = opts.voice || CONFIG.DEFAULT_VOICE;
 const rate = opts.rate == null? CONFIG.DEFAULT_RATE: opts.rate;
@@ -479,6 +548,7 @@ audio.play().catch(() => { ttsState.speaking = false; if (onEnded) onEnded();});
 return audio;
 }
 function ttsStop() {
+try { if (window.speechSynthesis) window.speechSynthesis.cancel();} catch (e) {}
 if (ttsState.audio) { try { ttsState.audio.pause();} catch (e) {} ttsState.audio = null;}
 ttsState.speaking = false;
 }
@@ -532,10 +602,12 @@ function nextMsgId() { msgSeq += 1; return 'm' + Date.now() + '_' + msgSeq;}
 /* ---- 标签页 ---- */
 const VIEW_IDS = ['home', 'chat', 'words', 'record', 'settings'];
 function showView(name) {
+// 离开对话页时结算本节（只记一次，finishSession 有 recorded 守卫），统计及时更新
+if (name !== 'chat' && chat.sessionId && chat.messages.length) finishSession();
 VIEW_IDS.forEach(v => {
 $('view-' + v).classList.toggle('active', v === name);
 });
-document.querySelectorAll('#tabbar.tab').forEach(t => {
+document.querySelectorAll('#tabbar .tab').forEach(t => {
 t.classList.toggle('active', t.dataset.view === name);
 });
 if (name === 'home') renderHome();
@@ -545,7 +617,7 @@ if (name === 'settings') renderSettings();
 if (name === 'chat') { renderChatHeader(); scrollChatToBottom();}
 window.scrollTo(0, 0);
 }
-document.querySelectorAll('#tabbar.tab').forEach(t => {
+document.querySelectorAll('#tabbar .tab').forEach(t => {
 t.addEventListener('click', () => showView(t.dataset.view));
 });
 $('btn-settings-top').addEventListener('click', () => showView('settings'));
@@ -625,7 +697,7 @@ const text = parts.join('\n');
 return text.length > 600? text.slice(0, 600): text;
 }
 function buildHistory() {
-return chat.messages.slice(-CONFIG.MAX_HISTORY_MESSAGES).map(m => {
+return chat.messages.filter(m => !m.isError && m.role !== 'error').slice(-CONFIG.MAX_HISTORY_MESSAGES).map(m => {
 if (m.role === 'voice') return { role: 'user', content: '[用户发了一段语音跟读练习]'};
 return { role: m.role, content: m.text};
 });
@@ -684,7 +756,19 @@ function renderMessages() {
 const box = $('chat-messages');
 box.innerHTML = '';
 chat.messages.forEach(m => {
-if (m.role === 'user') {
+if (m.role === 'error') {
+const div = document.createElement('div');
+div.className = 'msg sys-error';
+div.textContent = '⚠️ ' + m.text;
+if (m.action === 'settings') {
+const b = document.createElement('button');
+b.className = 'chip-btn';
+b.textContent = '去设置';
+b.addEventListener('click', () => showView('settings'));
+div.appendChild(b);
+}
+box.appendChild(div);
+} else if (m.role === 'user') {
 const div = document.createElement('div');
 div.className = 'msg user';
 div.textContent = m.text;
@@ -782,7 +866,8 @@ return copy;
 });
 }
 function finishSession() {
-if (!chat.sessionId ||!chat.messages.length) return;
+if (!chat.sessionId ||!chat.messages.length || chat.recorded) return;
+chat.recorded = true;
 saveChatSession();
 const minutes = (Date.now() - chat.startedAt) / 60000;
 store.recordSession(minutes);
@@ -812,7 +897,12 @@ chat.exchangeCount += 1;
 renderMessages();
 saveChatSession();
 } catch (err) {
-toast(err.message || '对话失败', 4000);
+const msg = err.message || '对话失败';
+toast(msg, 4000);
+// 报错留在聊天里（不发给 AI），附去设置入口，别只靠 toast 一闪而过
+chat.messages.push({ id: nextMsgId(), role: 'error', text: msg, isError: true, action: /Key|额度|402|401/.test(msg) ? 'settings' : ''});
+renderMessages();
+saveChatSession();
 } finally {
 chat.sending = false;
 $('chat-typing').classList.add('hidden');
@@ -820,7 +910,8 @@ $('chat-typing').classList.add('hidden');
 }
 function sendUserMessage(text) {
 const t = String(text || '').trim();
-if (!t || chat.sending) return;
+if (!t) return;
+if (chat.sending) { toast('AI 正在思考，请稍等'); return;}
 chat.messages.push({ id: nextMsgId(), role: 'user', text: t});
 $('chat-input').value = '';
 renderMessages();
@@ -839,10 +930,8 @@ if (!msg ||!msg.text) return;
 if (!settings.ttsEnabled) { toast('朗读已在设置里关闭'); return;}
 chat.playingMsgId = msgId;
 renderMessages();
-toast('正在合成语音…', 1500);
 try {
-const res = await ttsSpeak(msg.text, { voice: settings.voice, rate: settings.rate});
-ttsPlay(res.blobUrl, () => { chat.playingMsgId = ''; renderMessages();});
+await ttsSpeak(msg.text, { voice: settings.voice, rate: settings.rate }, () => { chat.playingMsgId = ''; renderMessages();});
 } catch (err) {
 chat.playingMsgId = '';
 renderMessages();
@@ -964,7 +1053,7 @@ $('review-answer').classList.remove('hidden');
 $('grade-row').classList.remove('hidden');
 $('btn-reveal').classList.add('hidden');
 });
-document.querySelectorAll('#grade-row.grade').forEach(btn => {
+document.querySelectorAll('#grade-row .grade').forEach(btn => {
 btn.addEventListener('click', () => {
 const cur = review.list[review.index];
 if (!cur) return;
@@ -1045,7 +1134,10 @@ $('provider-note-pollinations').classList.toggle('hidden', provider!== 'pollinat
 $('provider-note-custom').classList.toggle('hidden', provider!== 'custom');
 $('field-baseurl').classList.toggle('hidden', provider === 'pollinations');
 $('field-model').classList.toggle('hidden', provider === 'pollinations');
-$('field-apikey').classList.toggle('hidden', provider === 'pollinations');
+// Key 输入框常显：之前体验版下会藏起来，用户找不到地方填 Key。
+// 已填 Key 但还停在体验版时，提醒切到 OpenRouter 才用得上。
+const hasKey = !!(store.getSettings().apiKey || '').trim();
+$('key-provider-hint').classList.toggle('hidden', !(hasKey && provider === 'pollinations'));
 }
 function saveSettingsPatch(patch) {
 const s = Object.assign({}, store.getSettings(), patch);

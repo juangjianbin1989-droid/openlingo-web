@@ -9,14 +9,14 @@
 <body>
 <div id="app">
   <header id="topbar">
-    <div class="brand">🗣️ OpenLingo <span>英语对话</span></div>
+    <div class="brand">🌱 OpenLingo <span>英语对话</span></div>
     <button id="btn-settings-top" class="icon-btn" title="设置">⚙️</button>
   </header>
 
   <!-- 首页 -->
   <main id="view-home" class="view active">
     <section class="card hero">
-      <div class="hero-title">今天练点什么？</div>
+      <div class="hero-title">今天练点什么？🌿</div>
       <div class="hero-sub" id="home-scenario-day">今日场景：咖啡店点单</div>
       <button class="btn primary big" id="btn-start-day">开始对话 →</button>
     </section>
@@ -158,6 +158,9 @@
       <label class="field" id="field-apikey"><span>API Key（只存在你的浏览器里）</span>
         <input id="set-apikey" type="password" placeholder="粘贴你的 API Key" autocomplete="off">
       </label>
+      <div id="key-provider-hint" class="provider-note hidden">
+        你已经填了 Key，但现在用的是体验版，Key 没用上。把上面「服务商」切到「OpenRouter」就能用这个 Key 正式学了。
+      </div>
       <div class="btn-row">
         <button class="btn primary" id="btn-test-conn">测试连接</button>
         <span id="test-result" class="test-result"></span>
